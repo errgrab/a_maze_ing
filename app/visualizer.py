@@ -1,165 +1,4 @@
-"""
-Terminal-based maze visualization and animation module.
-
-This module handles the visual representation of the maze in the terminal,
-including colored rendering, path visualization, generation animation,
-and interactive menu display.
-
-It uses ANSI escape sequences to control terminal colors, cursor visibility,
-screen clearing and text formatting. The maze is rendered using RGB colors
-defined in the app.colours module.
-
-Constants:
-    NORTH, EAST, SOUTH, WEST:
-        Bitmask values representing the four possible wall directions
-        of each maze cell.
-
-    RESET:
-        ANSI escape sequence that resets terminal formatting and colors.
-
-    MENU_LINES:
-        Number of terminal lines reserved for the interactive menu.
-        Used to calculate the available height for maze rendering.
-
-    SPEEDS:
-        Dictionary containing the available path animation speeds:
-            - slow:   10 FPS
-            - medium: 60 FPS
-            - quick:  250 FPS
-
-    SPEED_NAMES:
-        List containing the available animation speed names.
-
-    DEFAULT_SPEED:
-        Default animation speed, set to “medium”.
-
-    Pixel:
-        Type alias representing an RGB color as a tuple of three integers.
-
-    MOVES:
-        Dictionary mapping cardinal directions to their corresponding
-        (row, column) movement offsets.
-
-Functions:
-    _fg(rgb):
-        Generates an ANSI escape sequence for setting the terminal
-        foreground color using RGB values.
-
-    _bg(rgb):
-        Generates an ANSI escape sequence for setting the terminal
-        background color using RGB values.
-
-    style(text, *codes):
-        Applies ANSI Select Graphic Rendition (SGR) formatting codes
-        to a string and resets the formatting at the end.
-
-    clear_screen():
-        Clears the terminal screen and scrollback buffer, then positions
-        the cursor at the top-left corner.
-
-    print_grid(grid, conf, file):
-        Exports the maze grid as plain hexadecimal values.
-        Each cell is represented by its hexadecimal wall bitmask.
-        The output can be redirected to a file through the optional
-        file parameter.
-
-    path_to_cells(entry, directions):
-        Converts a sequence of movement directions into a list of
-        maze coordinates (row, column).
-
-        The entry coordinate is provided in configuration format (x, y),
-        while the resulting coordinates use the engine format (row, col).
-
-    paint_path(pix, path, color):
-        Draws a solution path directly onto the pixel matrix.
-
-        Colors both the center of each visited cell and the intermediate
-        pixels connecting consecutive cells.
-
-    print_maze(grid, conf, path, theme):
-        Converts the maze grid into a colored pixel matrix and renders
-        it directly in the terminal.
-
-        The rendering process:
-            1. Retrieves the selected theme color palette.
-            2. Creates a pixel matrix with dimensions twice the maze
-               dimensions plus one.
-            3. Draws cell floors, walls and connecting passages.
-            4. Highlights cells with all four walls using the pattern color.
-            5. Draws the solution path when provided.
-            6. Highlights the entry and exit positions.
-            7. Adjusts the rendering dimensions to fit the terminal.
-            8. Uses ANSI foreground and background colors with Unicode
-               half-block characters to render two vertical pixels
-               in a single terminal character.
-
-    animate_generation(gen, conf, theme):
-        Animates the maze generation process.
-
-        Consumes the generator’s steps() iterator, redraws the maze
-        after every generation step and introduces a short delay
-        between frames.
-
-        Hides the terminal cursor during animation and restores
-        terminal formatting and cursor visibility afterward.
-
-    animate_path(grid, conf, cells, theme, fps):
-        Animates the solution path from the entry to the exit.
-
-        Progressively reveals the path by passing an increasingly
-        larger portion of the cell sequence to print_maze().
-
-        The animation speed is controlled by the fps parameter,
-        which determines the delay between frames.
-
-    print_menu(theme, show_path):
-        Displays the interactive terminal menu.
-
-        The menu provides the following options:
-            1. Generate a new maze.
-            2. Show or hide the solution path.
-            3. Change the visualization theme.
-            4. Change the path animation speed.
-            5. Quit the application.
-
-        The selected theme’s path color is used to highlight
-        menu option numbers.
-
-Rendering conventions:
-    The maze engine represents cells using (row, column) coordinates.
-    The configuration file represents positions using (x, y).
-
-    The pixel matrix uses an expanded coordinate system:
-        - Odd rows and columns represent cell centers.
-        - Even positions between cells represent walls or passages.
-        - The matrix dimensions are calculated as:
-              height = 2 * maze_height + 1
-              width  = 2 * maze_width + 1
-
-    Terminal rendering uses the Unicode upper-half block character (▀)
-    to display two vertically stacked pixels per terminal character.
-
-Dependencies:
-    collections.abc.Sequence:
-        Provides the Sequence type for accepting ordered collections.
-
-    time.sleep:
-        Controls the delay between animation frames.
-
-    typing.Any, typing.TextIO:
-        Provides type annotations for configuration dictionaries
-        and file output.
-
-    shutil:
-        Retrieves terminal dimensions.
-
-    sys:
-        Handles terminal input/output through standard output.
-
-    app.colours:
-        Provides the available theme palettes and the default theme.
-"""
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from time import sleep
 from typing import Any, TextIO
 from mazegen.generator import MazeGenerator
@@ -168,10 +7,11 @@ import sys
 
 
 from app.colours import THEMES, DEFAULT_THEME
+from mazegen.api import AbstractMazeGenerator
 
 NORTH, EAST, SOUTH, WEST = 1, 2, 4, 8
 RESET = "\x1b[0m"
-MENU_LINES = 7
+MENU_LINES = 8
 SPEEDS = {"slow": 10, "medium": 60, "quick": 250}
 SPEED_NAMES = list(SPEEDS)
 DEFAULT_SPEED = "medium"
@@ -241,6 +81,8 @@ def print_maze(
     conf: dict[str, Any],
     path: Sequence[tuple[int, int]] = (),
     theme: str = DEFAULT_THEME,
+    frontier: Iterable[tuple[int, int]] = (),
+    active: tuple[int, int] | None = None,
 ) -> None:
     colors = THEMES[theme]
     rows, cols = conf["HEIGHT"], conf["WIDTH"]
@@ -262,6 +104,12 @@ def print_maze(
                 pix[y][x - 1] = colors["floor"]
 
     paint_path(pix, path, colors["path"])
+
+    for r, c in frontier:
+        pix[2 * r + 1][2 * c + 1] = colors["frontier"]
+    if active is not None:
+        r, c = active
+        pix[2 * r + 1][2 * c + 1] = colors["frontier_active"]
 
     ex, ey = conf["ENTRY"]
     sx, sy = conf["EXIT"]
@@ -286,16 +134,29 @@ def print_maze(
 
 
 def animate_generation(
-    gen: MazeGenerator,
+    gen: AbstractMazeGenerator,
     conf: dict[str, Any],
-    theme: str = DEFAULT_THEME
+    theme: str = DEFAULT_THEME,
 ) -> None:
     """Consumes gen.steps() and redraws the maze at each step."""
     clear_screen()
     sys.stdout.write("\x1b[?25l")
     try:
         for _ in gen.steps():
-            print_maze(gen.grid, conf, theme=theme)
+            print_maze(
+                gen.grid,
+                conf,
+                theme=theme,
+                frontier=gen.frontier,
+                active=gen.active,
+            )
+            if gen.active is not None:
+                colors = THEMES[theme]
+                sys.stdout.write(
+                    f"\n{_fg(colors['frontier'])}[frontier]{RESET} "
+                    f"{_fg(colors['frontier_active'])}[carved]{RESET}\x1b[K"
+                )
+                sys.stdout.flush()
             sleep(1 / 100)
     finally:
         sys.stdout.write("\x1b[0m\x1b[?25h")
@@ -307,7 +168,7 @@ def animate_path(
     conf: dict[str, Any],
     cells: Sequence[tuple[int, int]],
     theme: str = DEFAULT_THEME,
-    fps: int = SPEEDS[DEFAULT_SPEED]
+    fps: int = SPEEDS[DEFAULT_SPEED],
 ) -> None:
     """Draws the path step by step, from entry to exit."""
     sys.stdout.write("\x1b[?25l")                 # hide cursor
@@ -320,7 +181,9 @@ def animate_path(
         sys.stdout.flush()
 
 
-def print_menu(theme: str, show_path: bool) -> None:
+def print_menu(
+    theme: str, show_path: bool, algorithm: str = "backtracker"
+) -> None:
     colors = THEMES[theme]
     accent = _fg(colors["path"])
 
@@ -329,7 +192,8 @@ def print_menu(theme: str, show_path: bool) -> None:
         ("2", f"{'Hide' if show_path else 'Show'} path"),
         ("3", f"Change theme ({theme})"),
         ("4", "Change path speed"),
-        ("5", "Quit")
+        ("5", f"Change algorithm ({algorithm})"),
+        ("6", "Quit"),
     ]
     title = " A-Maze-ing "
     BOLD = "\033[1m"

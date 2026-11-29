@@ -9,13 +9,21 @@ import mazegen
 
 def build_maze(
     conf: dict[str, Any],
-    seed: int | None
+    seed: int | None,
+    algorithm: str = "backtracker",
+    theme: str = DEFAULT_THEME,
 ) -> tuple[
     dict[tuple[int, int], int],
     tuple[tuple[int, int], tuple[int, int], str],
     bool
 ]:
-    gen = mazegen.MazeGenerator(
+    generators = {
+        "backtracker": mazegen.MazeGenerator,
+        "prim": mazegen.PrimMazeGenerator,
+    }
+    if algorithm not in generators:
+        raise ValueError(f"unknown maze algorithm: {algorithm}")
+    gen = generators[algorithm](
         width=conf["WIDTH"],
         height=conf["HEIGHT"],
         seed=seed,
@@ -23,7 +31,7 @@ def build_maze(
         entry=config.to_cell(conf["ENTRY"]),
         exit=config.to_cell(conf["EXIT"]),
     )
-    visualizer.animate_generation(gen, conf)
+    visualizer.animate_generation(gen, conf, theme=theme)
     walls = gen.grid
     solution = gen.solution
     is_42_drawable = True
@@ -64,6 +72,19 @@ def choose_speed(current: str) -> str:
     return current
 
 
+def choose_algorithm(current: str) -> str:
+    algorithms = ("backtracker", "prim")
+    print("Available algorithms:")
+    for i, name in enumerate(algorithms, start=1):
+        mark = " (current)" if name == current else ""
+        print(f"  {i}. {name}{mark}")
+    choice = input("Algorithm number: ").strip()
+    if choice.isdigit() and 1 <= int(choice) <= len(algorithms):
+        return algorithms[int(choice) - 1]
+    print("Invalid option, keeping the current algorithm.")
+    return current
+
+
 def main() -> None:
     config_file = sys.argv[1] if len(sys.argv) > 1 else "config.txt"
     conf = config.get_config(config_file=config_file)
@@ -71,6 +92,10 @@ def main() -> None:
 
     walls, solution, is_42_drawable = build_maze(conf, conf.get("SEED"))
     theme = DEFAULT_THEME
+    algorithm = "backtracker"
+    walls, solution = build_maze(
+        conf, conf.get("SEED"), algorithm=algorithm, theme=theme
+    )
     speed = DEFAULT_SPEED
     show_path = False
 
@@ -81,11 +106,13 @@ def main() -> None:
         visualizer.print_maze(walls, conf, path=cells, theme=theme)
         print()
         if not is_42_drawable:
-            print("ERROR: Can't print «42» in the middle of the maze. \r\n")
-        visualizer.print_menu(theme, show_path)
+            print("Error: Can't print «42» in the middle of the maze. \r\n")
+        visualizer.print_menu(theme, show_path, algorithm)
         option = input(visualizer.style("Choice: ", 1)).strip()
         if option == "1":
-            walls, solution, _ = build_maze(conf, None)
+            walls, solution = build_maze(
+                conf, None, algorithm=algorithm, theme=theme
+            )
             show_path = False
         elif option == "2":
             show_path = not show_path
@@ -95,13 +122,21 @@ def main() -> None:
                 )
                 visualizer.animate_path(
                     walls, conf, cells,
-                    theme=theme, fps=visualizer.SPEEDS[speed]
+                    theme=theme, fps=visualizer.SPEEDS[speed],
                 )
         elif option == "3":
             theme = choose_theme(theme)
         elif option == "4":
             speed = choose_speed(speed)
         elif option == "5":
+            selected = choose_algorithm(algorithm)
+            if selected != algorithm:
+                algorithm = selected
+                walls, solution = build_maze(
+                    conf, None, algorithm=algorithm, theme=theme
+                )
+                show_path = False
+        elif option == "6":
             break
 
 

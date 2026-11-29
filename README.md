@@ -77,9 +77,12 @@ SEED=42
 
 ## The maze generation algorithm
 
-**Iterative recursive backtracker** (explicit-stack DFS).
+**Iterative recursive backtracker** (explicit-stack DFS) and
+**randomized Prim** are available. Choose the algorithm from the
+application menu; Prim's animation colors its pending frontier and
+newly carved cell using the active theme's palette.
 
-Why this one:
+The recursive backtracker uses an explicit-stack depth-first walk:
 
 * guarantees a *perfect* maze — a spanning tree: exactly one path
   between any two cells, no loops, no unreachable cell (except the
@@ -89,14 +92,18 @@ Why this one:
   render;
 * fully deterministic under a `random.Random(seed)` — same seed,
   byte-for-byte same maze (the grading scale asks for this);
-* braiding for `PERFECT=False` (removing walls at dead-ends) starts
-  from this perfect base, so both modes reuse the same carver.
+
+Randomized Prim also produces a spanning tree when `PERFECT=True` and
+exposes its pending frontier and newest carved cell for the animation.
+When `PERFECT=False`, either algorithm applies the same braiding pass
+after its spanning-tree carve.
 
 ## The reusable part
 
 Everything under `mazegen/` is reusable and terminal-free by design:
 
-* `MazeGenerator(width, height, seed, perfect, entry, exit)` — raises
+* `MazeGenerator(width, height, seed, perfect, entry, exit)` and
+  `PrimMazeGenerator(width, height, seed, perfect, entry, exit)` — raise
   typed errors (`InvalidDimensionsError`, `OutOfBoundsError`,
   `OverlappingEndpointsError`, `PatternCollisionError`) instead of
   generic failures;
