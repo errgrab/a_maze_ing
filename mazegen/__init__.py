@@ -12,6 +12,7 @@ from mazegen.braiding import braid
 from mazegen.constants import ALL_WALLS, Cell, Direction
 from mazegen.errors import MazeError, NoSolutionError
 from mazegen.generator import MazeGenerator
+from mazegen.prim import PrimMazeGenerator
 from mazegen.pattern42 import pattern_cells, pattern_fits
 from mazegen.solver import solve
 
@@ -22,6 +23,7 @@ __all__ = [
     "Direction",
     "MazeError",
     "MazeGenerator",
+    "PrimMazeGenerator",
     "NoSolutionError",
     "braid",
     "pattern_cells",

@@ -1,14 +1,15 @@
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from time import sleep
 from typing import Any, TextIO
 import shutil
 import sys
 
 from app.colours import THEMES, DEFAULT_THEME
+from mazegen.api import AbstractMazeGenerator
 
 NORTH, EAST, SOUTH, WEST = 1, 2, 4, 8
 RESET = "\x1b[0m"
-MENU_LINES = 7
+MENU_LINES = 8
 SPEEDS = {"slow": 10, "medium": 60, "quick": 250}
 SPEED_NAMES = list(SPEEDS)
 DEFAULT_SPEED = "medium"
@@ -78,6 +79,8 @@ def print_maze(
     conf: dict[str, Any],
     path: Sequence[tuple[int, int]] = (),
     theme: str = DEFAULT_THEME,
+    frontier: Iterable[tuple[int, int]] = (),
+    active: tuple[int, int] | None = None,
 ) -> None:
     colors = THEMES[theme]
     rows, cols = conf["HEIGHT"], conf["WIDTH"]
@@ -99,6 +102,12 @@ def print_maze(
                 pix[y][x - 1] = colors["floor"]
 
     paint_path(pix, path, colors["path"])
+
+    for r, c in frontier:
+        pix[2 * r + 1][2 * c + 1] = colors["frontier"]
+    if active is not None:
+        r, c = active
+        pix[2 * r + 1][2 * c + 1] = colors["frontier_active"]
 
     ex, ey = conf["ENTRY"]
     sx, sy = conf["EXIT"]
@@ -123,14 +132,29 @@ def print_maze(
 
 
 def animate_generation(
-    gen, conf: dict[str, Any], theme: str = DEFAULT_THEME
+    gen: AbstractMazeGenerator,
+    conf: dict[str, Any],
+    theme: str = DEFAULT_THEME,
 ) -> None:
     """Consumes gen.steps() and redraws the maze at each step."""
     clear_screen()
     sys.stdout.write("\x1b[?25l")
     try:
         for _ in gen.steps():
-            print_maze(gen.grid, conf, theme=theme)
+            print_maze(
+                gen.grid,
+                conf,
+                theme=theme,
+                frontier=gen.frontier,
+                active=gen.active,
+            )
+            if gen.active is not None:
+                colors = THEMES[theme]
+                sys.stdout.write(
+                    f"\n{_fg(colors['frontier'])}[frontier]{RESET} "
+                    f"{_fg(colors['frontier_active'])}[carved]{RESET}\x1b[K"
+                )
+                sys.stdout.flush()
             sleep(1 / 100)
     finally:
         sys.stdout.write("\x1b[0m\x1b[?25h")
@@ -142,7 +166,7 @@ def animate_path(
     conf: dict[str, Any],
     cells: Sequence[tuple[int, int]],
     theme: str = DEFAULT_THEME,
-    fps: int = DEFAULT_SPEED
+    fps: int = SPEEDS[DEFAULT_SPEED],
 ) -> None:
     """Draws the path step by step, from entry to exit."""
     sys.stdout.write("\x1b[?25l")                 # hide cursor
@@ -155,7 +179,9 @@ def animate_path(
         sys.stdout.flush()
 
 
-def print_menu(theme: str, show_path: bool) -> None:
+def print_menu(
+    theme: str, show_path: bool, algorithm: str = "backtracker"
+) -> None:
     colors = THEMES[theme]
     accent = _fg(colors["path"])
 
@@ -164,7 +190,8 @@ def print_menu(theme: str, show_path: bool) -> None:
         ("2", f"{'Hide' if show_path else 'Show'} path"),
         ("3", f"Change theme ({theme})"),
         ("4", "Change path speed"),
-        ("5", "Quit")
+        ("5", f"Change algorithm ({algorithm})"),
+        ("6", "Quit"),
     ]
     title = " A-Maze-ing "
     inner = max(len(f" {k}  {label}") for k, label in options) + 2

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
-from typing import Tuple, Any
+from typing import Tuple
 
 from mazegen.constants import Cell
 
@@ -27,6 +27,8 @@ class AbstractMazeGenerator(ABC):
       cell, including the fully closed ones.
     * ``pattern`` — the closed cells of the "42" (empty when the board
       is too small to host it).
+    * ``frontier`` and ``active`` — optional animation hints; ordinary
+      generators expose no frontier by default.
 
     The concrete ``MazeGenerator`` (recursive-backtracker style, born
     in ``generator.py``) is the first implementation.
@@ -49,6 +51,16 @@ class AbstractMazeGenerator(ABC):
     @abstractmethod
     def pattern(self) -> frozenset[Cell]:
         """Closed cells of the "42"; empty when it does not fit."""
+
+    @property
+    def frontier(self) -> frozenset[Cell]:
+        """Cells waiting to be carved, when the algorithm has a frontier."""
+        return frozenset()
+
+    @property
+    def active(self) -> Cell | None:
+        """The most recently carved cell, when useful to the animation."""
+        return None
 
     @property
     def solution(self) -> Tuple[Cell, Cell, str]:
